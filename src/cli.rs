@@ -16,6 +16,8 @@ pub struct Cli {
     pub version: bool,
     /// -n / --new-window: without paths, an empty window instead of the last folder.
     pub new_window: bool,
+    /// --history: a file's history instead of its changes.
+    pub history: bool,
     pub install_menu: bool,
     pub uninstall_menu: bool,
     pub unknown: Vec<String>,
@@ -35,6 +37,8 @@ Options:
   -v, --version                Print version.
   -n, --new-window             Open an empty window instead of the last folder
                                (every path gets its own window anyway).
+  --history                    Show the Git history of the given files instead of
+                               their changes.
   --install-context-menu       Add \"Open with DevDeck\" to the Explorer menu of folders,
                                folder backgrounds, drives and files (current user).
   --uninstall-context-menu     Remove the Explorer menu entries.
@@ -54,6 +58,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Cli {
                 "-v" | "--version" => c.version = true,
                 "-n" | "--new-window" => c.new_window = true,
                 "-r" | "--reuse-window" => {}
+                "--history" => c.history = true,
                 "--install-context-menu" => c.install_menu = true,
                 "--uninstall-context-menu" => c.uninstall_menu = true,
                 _ => c.unknown.push(a),
@@ -334,6 +339,10 @@ mod tests {
         let c = parse(args(&["-n", ".", "--", "-weird-name", "--help"]));
         assert_eq!(c.paths, vec![".", "-weird-name", "--help"]);
         assert!(!c.help);
+        assert!(!c.history);
+        let c = parse(args(&["--history", "a.txt"]));
+        assert!(c.history && c.unknown.is_empty());
+        assert_eq!(c.paths, vec!["a.txt"]);
         let c = parse(args(&["--version", "C:\\repo\""]));
         assert!(c.version);
         assert_eq!(c.paths, vec!["C:\\repo\\"[..7].to_string()]);

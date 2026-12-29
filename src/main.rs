@@ -13,6 +13,7 @@ mod editlines;
 mod editor;
 mod env;
 mod explorer;
+mod filehist;
 mod find;
 mod fuzzy;
 mod git;
@@ -967,7 +968,7 @@ fn main() {
         if let Ok(exe) = std::env::current_exe() {
             for t in targets.drain(1..) {
                 let arg = t.file.as_ref().unwrap_or(&t.folder).display().to_string();
-                let _ = std::process::Command::new(&exe).arg(arg).spawn();
+                let _ = std::process::Command::new(&exe).args(cli.history.then_some("--history")).arg(arg).spawn();
             }
         }
     }
@@ -1040,7 +1041,10 @@ fn main() {
                 a.error(e.clone());
             }
             match target {
-                Some(t) => a.open_target(t),
+                Some(t) => {
+                    a.pending_history = cli.history && t.file.is_some();
+                    a.open_target(t);
+                }
                 None if had_args || cli.new_window => {}
                 None => {
                     if let Some(last) = a.st.recent.first().cloned() {

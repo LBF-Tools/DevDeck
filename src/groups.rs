@@ -514,6 +514,7 @@ impl App {
         self.view = view;
         self.scroll[Area::Main as usize] = scroll;
         self.hscroll = hscroll;
+        self.hist_layout();
     }
 
     /// Moves tab `i` of the active group into group `k` (at `at`, None: after its active tab),

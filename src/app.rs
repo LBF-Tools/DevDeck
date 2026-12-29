@@ -51,6 +51,8 @@ pub enum JobResult {
     Repos { gen: u64, repos: Vec<PathBuf> },
     /// The state of a repository of the open folder, or (`root` None) the end of a read.
     RepoStat { gen: u64, root: Option<PathBuf>, stat: crate::repos::RepoStat },
+    /// The commits of a file's history (see `filehist.rs`).
+    History { gen: u64, page: Result<crate::filehist::Page, String> },
 }
 
 pub struct Repo {
@@ -342,6 +344,8 @@ pub enum Sash {
     Graph,
     Branches,
     Output,
+    /// The line between a file history's commits and the diff under them.
+    History,
     /// The line between editor group `.0` and the next one.
     Group(usize),
 }
@@ -421,6 +425,15 @@ pub enum Hit {
     /// The find widget's background.
     FindBox,
     CommitFile(usize),
+    /// The File History button of a commit's file row.
+    CommitFileHist(usize),
+    /// A file history (see `filehist.rs`): a commit, the row that loads more, a button
+    /// (`filehist::H_*`), the list's scroll bar thumb and the space around them.
+    HistRow(usize),
+    HistMore,
+    HistBtn(u8),
+    HistThumb,
+    HistPane,
     Conflict(usize, u8),
     Thumb(Area),
     PickRow(usize),
@@ -468,6 +481,8 @@ pub enum Drag {
     Thumb(Area, i32, i32),
     /// Dragging the horizontal scroll bar's thumb: the x where it started, hscroll then.
     HThumb(i32, i32),
+    /// Dragging the thumb of a file history's list: the y where it started, its scroll then.
+    HistThumb(i32, i32),
     DiffSelect,
     TermSelect,
     EditSelect,
@@ -713,6 +728,7 @@ cmds! {
     GraphSearch => "Git: Search Graph...", "";
     GraphClearSearch => "Git: Clear Graph Search", "";
     CompareRefs => "Git: Compare References...", "";
+    FileHistory => "Git: View File History", "Shift+Alt+H";
     NextChange => "Diff: Go to Next Change", "F7";
     PrevChange => "Diff: Go to Previous Change", "Shift+F7";
     ShowNextChange => "Show Next Change", "Alt+F5";
@@ -875,6 +891,8 @@ pub struct App {
     /// Converts between the paths of the open folder and those of the active repository.
     pub pmap: crate::repos::PathMap,
     pub pending_file: Option<PathBuf>,
+    /// `pending_file` opens its history (`--history`), not its changes.
+    pub pending_history: bool,
     /// Terminal instances, in the panel or in editor tabs; `term_active` is the one shown
     /// in the panel.
     pub terms: Vec<crate::term_ui::TermSession>,
@@ -1053,6 +1071,7 @@ impl App {
             repo_auto: false,
             pmap: Default::default(),
             pending_file: None,
+            pending_history: false,
             terms: Vec::new(),
             term_active: 0,
             term_pending: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -1331,6 +1350,10 @@ impl App {
             _ => None,
         };
         let Some(rel) = rel else { return };
+        if std::mem::take(&mut self.pending_history) && self.has_history(&rel) {
+            self.open_history(rel, None);
+            return;
+        }
         let found = self.repo.as_ref().and_then(|r| {
             let order = [Group::Merge, Group::Changes, Group::Untracked, Group::Staged];
             order.iter().find_map(|g| r.status.files.iter().find(|f| f.group == *g && f.path.eq_ignore_ascii_case(&rel)).cloned())
@@ -1452,6 +1475,10 @@ impl App {
                 JobResult::SearchUpdate(u) => self.on_search_update(u),
                 JobResult::Repos { gen, repos } => self.on_repos_found(gen, repos),
                 JobResult::RepoStat { gen, root, stat } => self.on_repo_stat(gen, root, stat),
+                JobResult::History { gen, page } => {
+                    let Some((g, ti)) = self.find_tab_by(|t| t.hist.as_ref().is_some_and(|h| h.gen == gen)) else { continue };
+                    self.with_group(g, |a| a.on_history(ti, page));
+                }
                 JobResult::View { gen, view, keep_scroll } => {
                     // route the result to the tab that asked for it (it may be in the background
                     // now, or in another editor group)
@@ -1572,6 +1599,9 @@ impl App {
         self.take_reopen_pending(gen);
         // a place gone back to with Go Back / Forward
         self.nav_loaded(gen);
+        if !keep_scroll {
+            self.hist_first_change();
+        }
     }
 
     fn apply_status(&mut self, mut s: Status, refs: Vec<RefInfo>, stashes: Vec<Stash>) {
@@ -1634,7 +1664,10 @@ impl App {
             }
         }
         // live-update the open change diffs
-        self.each_group(|a| a.live_update_change_view());
+        self.each_group(|a| {
+            a.live_update_change_view();
+            a.hist_sync();
+        });
     }
 
     /// The status changed: the change diff shown follows it (to its new group when the file
@@ -3424,6 +3457,7 @@ impl App {
             Cmd::GraphSearch => self.search_graph(),
             Cmd::GraphClearSearch => self.set_graph_search(None),
             Cmd::CompareRefs => self.compare_refs(),
+            Cmd::FileHistory => self.file_history(),
             Cmd::ToggleIgnoreWs => {
                 self.toggle_ignore_ws();
                 self.each_group(|a| a.sync_diff_layout());
@@ -3529,6 +3563,10 @@ impl App {
     }
 
     pub fn reload_view(&mut self) {
+        if self.hist().is_some() {
+            self.hist_reload_diff();
+            return;
+        }
         let change = match &self.view {
             MainView::Diff(d) if d.back.is_none() => d.change.clone(),
             MainView::File(f) => f.change.clone(),

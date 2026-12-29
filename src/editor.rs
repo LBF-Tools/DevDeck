@@ -1675,6 +1675,8 @@ impl App {
         let MainView::File(f) = &self.view else { return Vec::new() };
         let wrap = m.check_cmd("Word Wrap", self.st.word_wrap, Cmd::ToggleWordWrap);
         let run = m.cmd("Run Selected Text in Active Terminal", Cmd::RunSelectedText);
+        let (path, at) = self.active_history_file().unzip();
+        let history = self.history_item(m, path, at.flatten());
         // a read-only file (a file with merge conflicts, a file opened from a change): copying,
         // finding and wrapping, like the diff viewer, and a conflicted file's actions
         if !f.ed.editable {
@@ -1687,6 +1689,8 @@ impl App {
                 MenuItem::Sep,
                 m.cmd("Find", Cmd::Find),
                 wrap,
+                MenuItem::Sep,
+                history,
                 MenuItem::Sep,
                 run,
             ];
@@ -1743,6 +1747,7 @@ impl App {
             MenuItem::Sep,
             m.cmd_if("Next Change", changes, Cmd::ShowNextChange),
             m.cmd_if("Previous Change", changes, Cmd::ShowPrevChange),
+            history,
             MenuItem::Sep,
             m.it_if("Save\tCtrl+S", dirty, |a| a.save_active()),
             m.it_if("Revert File", dirty, |a| a.revert_file()),

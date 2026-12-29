@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### File History
+
+- *Git: View File History* (`Shift+Alt+H`) shows the commits that changed a file, newest first, above the diff of the
+  selected one, in an editor tab. The diff follows the selection, opens at its first change and is the usual diff
+  viewer (inline, collapsed regions, word wrap, F7).
+- It opens from the clock button at the top right of files and diffs, and from the right-click menus of the editor,
+  diffs, editor tabs, the Explorer, the Changes list, the files of a commit and Search results; also from the "..."
+  menu, the Command Palette and the command line (`devdeck --history <file>`).
+- Commits show the kind of change, branches and tags, lines added / removed, author, age and ID. The list follows
+  renames (*Follow Renames* turns it off), has the file's uncommitted changes as its first row, and updates with the
+  repository.
+- `Ctrl+click` or `Shift+Up` / `Shift+Down` compares two versions, also across a rename; *Compare with Working Tree*
+  compares one with the file on disk.
+- Search by message, author, commit ID, branch or tag (`Ctrl+F` or `/`), or for the commits that added or removed a
+  text (*Search Changed Text...*).
+- *View File* shows the whole file as it was in a commit, *Restore This Version...* puts that version back in the
+  working tree, and *Open on GitHub* (GitLab, Bitbucket, Azure DevOps) opens the commit's page.
+- The files of a commit have a context menu (they had none): *Open Changes*, *Open File*, *View File at This Commit*,
+  *File History*, *Copy Path*, *Copy Relative Path*.
+
 ### Moved to its own repository
 
 - DevDeck moved from [bitlabs](https://github.com/bitfoundation/bitlabs) to

@@ -188,6 +188,9 @@ impl App {
             for t in a.tabs.iter_mut() {
                 t.scroll = z(t.scroll);
                 t.hscroll = z(t.hscroll);
+                if let Some(h) = &mut t.hist {
+                    h.scroll = z(h.scroll);
+                }
             }
             a.clamp_scroll(Area::Main);
         });

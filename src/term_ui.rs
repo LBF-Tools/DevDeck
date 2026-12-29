@@ -585,8 +585,9 @@ impl App {
     pub fn resize_terminal(&mut self) {
         let panel = if self.terminal_visible() { self.grid_size_of(false) } else { None };
         let editor = self.grid_size_of(true);
-        // a terminal in an editor group (shown or in a background tab) fits that group's width
-        let groups: Vec<Option<(usize, usize)>> = (0..self.group_count()).map(|k| self.grid_size_in(self.group_rects(k).2)).collect();
+        // a terminal in an editor group (shown or in a background tab) fits that group's area
+        // (its body is smaller while the active tab is a file history)
+        let groups: Vec<Option<(usize, usize)>> = (0..self.group_count()).map(|k| self.grid_size_in(self.group_rects(k).0)).collect();
         let sizes: Vec<Option<(usize, usize)>> = self
             .terms
             .iter()
