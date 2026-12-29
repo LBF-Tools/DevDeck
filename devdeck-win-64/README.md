@@ -53,6 +53,7 @@ devdeck.exe [options] [paths...]
   C:\repo\.git       the .git folder opens its working tree
   C:\repo\a.txt      a file opens the repository and shows that file's diff
   C:\r1 C:\r2        each extra path opens in its own window
+  --history a.txt    the file's Git history instead of its changes
 
   -h, --help                  usage
   -v, --version               app and git versions
@@ -85,6 +86,14 @@ the startup crash (`DrawTextW` reading past non NUL-terminated strings) was foun
 - **Graph:** commit graph drawn with VS Code's swimlane algorithm, with branch, upstream and tag badges and infinite scroll. The branch filter button in the header picks Auto (the current branch and its upstream), All, or one branch, remote branch or tag. The search button (*Git: Search Graph...*) finds commits by message, author or commit ID and lists them without lanes; *Clear* or `Esc` returns to the graph. When the branch is behind or ahead of its upstream, dashed **Incoming Changes** / **Outgoing Changes** nodes show what a pull or push would bring; click one to see its files and diffs. Click the GRAPH header to collapse or expand the section. Opening a commit shows its files, then each file's diff.
 - **Branches view:** a BRANCHES section below the Graph lists local branches (current one checked, with upstream and ahead/behind counts), remote branches grouped by remote, and tags. Groups collapse, the section collapses and resizes, and double-click or Enter checks out. Right-click a branch to checkout (or detached), create a branch or tag from it, merge it into the current branch, rebase onto it, push / publish, pull or fast-forward from its upstream, set or unset the upstream, rename (`F2`), delete or force delete, delete a remote branch, push or delete a tag, and copy its name or commit ID. Right-click a group to create branches or tags, fetch / prune / remove a remote, or collapse and expand all. The trash button in the section header (or right-clicking the Local group or the header) deletes all local branches whose remote branch is gone in one go, with a force delete offer for the ones that aren't fully merged. Branches, remote branches and tags are multi-selectable (`Ctrl+click`, `Shift+click`, `Shift+arrows`, `Ctrl+A`); right-click the selection to merge them all into the current branch, push them or unset their upstreams, delete them (with a force delete option, and a force delete offer for the ones that aren't fully merged), delete remote branches, push or delete tags, or copy their names or commit IDs. `Del` deletes the selection. Branches, tags and commits can be compared with the current branch, the working tree or any ref (*Compare with...*, also *Git: Compare References...*), which lists the changed files with read-only diffs, and a tag can be deleted on the remote.
 - **Commit context menu:** checkout (detached or branch), create branch, create tag, cherry-pick, revert, merge, delete branch or tag, copy SHA or message. Also compare with the current branch, the working tree or any ref, and delete a tag on the remote.
+- **File History** (`Shift+Alt+H`, *Git: View File History*): the commits that changed a file, newest first, above the diff of the selected one.
+  - Open it from anywhere a file shows: the clock button at the top right of files and diffs, and *File History* in the right-click menus of the editor, diffs, editor tabs, the Explorer, the Changes list, the files of a commit (or a comparison or stash) and Search results; also from the "..." menu, the Command Palette, and `devdeck --history <file>`.
+  - Each commit shows what it did to the file (added, modified, renamed, deleted), its message, branches and tags, lines added / removed, author, age and ID; hover it for the full message. The list follows the file across renames (*Follow Renames* in the view's "..." menu) and stays up to date as you commit, fetch or edit.
+  - Uncommitted changes of the file are the first row.
+  - `↑ ↓` step through the commits and the diff follows, at its first change. It is the usual diff viewer: inline, collapsed regions, word wrap, F7, copying.
+  - **Compare any two versions:** `Ctrl+click` (or `Shift+↑ ↓`) a second commit, also across a rename, or *Compare with Working Tree*.
+  - **Search** (`Ctrl+F` or `/`) by message, author, commit ID, branch or tag, or *Search Changed Text...* to find the commits that added or removed a text.
+  - *Open Commit* (`Enter`, double-click) shows everything the commit changed, *View File* the whole file as it was then (read-only), and *Restore This Version...* puts that version back in the working tree (it asks first). *Open on GitHub* (GitLab, Bitbucket, Azure DevOps) and copying the commit's ID or message are in the right-click menu.
 - **Branches and remotes:** checkout picker (branches / remote branches / tags, plus create new, create from, detached), with Stash & Checkout / Migrate / Force when local changes are in the way. Also create, rename, delete (or delete all branches with gone remotes), merge, rebase, abort/continue, fetch (prune/all), pull (rebase), push (force with lease), push tags, sync, publish, add/remove remote.
 - **Stash:** stash, include untracked, staged only, apply, pop, drop, and view (as a commit).
 - **Tags, clone, init, configure user.**
@@ -182,6 +191,10 @@ the startup crash (`DrawTextW` reading past non NUL-terminated strings) was foun
 | `Ctrl+Alt+Enter` | Replace all |
 | `Alt+Z` | Toggle word wrap |
 | `Alt+Shift+R` | Reveal the active file in the Explorer |
+| `Shift+Alt+H` | File History of the file selected in the Explorer, Changes or Search list, else of the active one |
+| `↑ ↓`, `PageUp` / `PageDown`, `Home` / `End` (file history) | Select a commit and show its diff; with `Shift`, compare it with the one selected before |
+| `Enter`, `Ctrl+F` or `/`, `Ctrl+C`, `Esc` (file history) | Open the whole commit, search, copy the commit ID, end the comparison or the search |
+| `Tab` / `Shift+Tab` (file history) | Go to the diff / back to the commits |
 | `Ctrl+click` (terminal, editor, diff, Output) | Follow the URL or file path under the pointer |
 | `Ctrl+S` | Save the file in the active tab |
 | `Ctrl+Z` / `Ctrl+Y` (`Ctrl+Shift+Z`) | Undo / redo in the editor |
@@ -242,6 +255,7 @@ src/diffui.rs    diff viewer extras: word-level changes, Ignore Trim Whitespace,
 src/quickdiff.rs quick diff of the editor: gutter marks, stage / revert change, next / previous change
 src/graph.rs     swimlane graph layout
 src/history.rs   Graph search, branch filter, incoming / outgoing changes, compare references
+src/filehist.rs  File History: commits of a file, comparing and restoring its versions
 src/term.rs      ConPTY backend + VT/xterm emulator
 src/term_ui.rs   terminals in the panel and editor tabs: input, selection, painting
 src/term_find.rs find in the terminal

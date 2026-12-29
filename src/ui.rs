@@ -454,6 +454,8 @@ impl App {
 
     pub fn clamp_scroll(&mut self, a: Area) {
         if a == Area::Main {
+            // a file history's commits take the top of the area
+            self.hist_layout();
             self.wrap_update();
             // a diff or read-only file whose longest line got shorter than the view (inline
             // mode, a wider window, word wrap) must not stay scrolled sideways with no scroll
@@ -732,7 +734,7 @@ impl App {
         }
     }
 
-    fn icon_button(&mut self, g: &Gfx, r: RECT, glyph: char, hit: Hit, enabled: bool) {
+    pub(crate) fn icon_button(&mut self, g: &Gfx, r: RECT, glyph: char, hit: Hit, enabled: bool) {
         if self.hover == hit && enabled {
             g.round_rect(&r, self.s(5), self.t.toolbar_hover, None);
         }
@@ -742,7 +744,7 @@ impl App {
         }
     }
 
-    fn text_button(&mut self, g: &Gfx, x: i32, y: i32, h: i32, label: &str, hit: Hit) -> i32 {
+    pub(crate) fn text_button(&mut self, g: &Gfx, x: i32, y: i32, h: i32, label: &str, hit: Hit) -> i32 {
         let tw = g.text_w(label, self.fonts.small) + self.s(12);
         let r = xywh(x - tw, y, tw, h);
         if self.hover == hit {
@@ -862,7 +864,7 @@ impl App {
         let area_focused = self.main_has_focus() && self.focus == Focus::Explorer;
         let sel = self.ex.sel_index();
         // the file shown in the active tab is highlighted too
-        let open_path = self.view_file(&self.view);
+        let open_path = self.tab_path(self.tab_active);
         let rows: Vec<(usize, crate::explorer::ERow)> = self.ex.rows.iter().enumerate().skip(first).take(n).map(|(i, r)| (i, r.clone())).collect();
         let m = self.hits.len();
         for (i, row) in rows {
@@ -1221,7 +1223,7 @@ impl App {
         }
     }
 
-    fn row_bg(&self, g: &Gfx, r: &RECT, selected: bool, focused: bool, hovered: bool, area_focused: bool) {
+    pub(crate) fn row_bg(&self, g: &Gfx, r: &RECT, selected: bool, focused: bool, hovered: bool, area_focused: bool) {
         if selected {
             g.fill(r, if area_focused { self.t.sel } else { self.t.sel_inactive });
         } else if hovered {
@@ -1236,7 +1238,7 @@ impl App {
         self.kind_color(f.kind)
     }
 
-    fn kind_color(&self, k: Kind) -> u32 {
+    pub(crate) fn kind_color(&self, k: Kind) -> u32 {
         match k {
             Kind::Modified | Kind::TypeChanged => self.t.git_modified,
             Kind::Added => self.t.git_added,
@@ -1630,7 +1632,8 @@ impl App {
             self.paint_tabs(g, strip);
             self.clip_hits(m, strip);
         }
-        let body = l.main_body;
+        self.paint_hist(g);
+        let body = self.l.main_body;
         let saved = g.clip(&body);
         let m = self.hits.len();
         if self.find_visible() {
@@ -1737,6 +1740,7 @@ impl App {
             self.hits.push((tr, Hit::Tab(i)));
             let (title, _desc, preview) = &titles[i];
             let icon = match self.tab_view(i) {
+                _ if self.tabs[i].hist.is_some() => crate::filehist::I_HISTORY,
                 MainView::Commit(_) => '\u{E8D4}',
                 MainView::Terminal(_) => '\u{E756}',
                 _ => I_DOC,
@@ -1814,6 +1818,12 @@ impl App {
         }
         if has_back {
             self.icon_button(g, xywh(x, y, bs, bs), I_BACK, Hit::DiffBack, true);
+            x -= bs + self.s(2);
+        }
+        // the history of the file shown
+        let file = matches!(self.view, MainView::Diff(_) | MainView::File(_) | MainView::Message(..)) && self.repo.is_some() && self.hist().is_none();
+        if file && self.active_history_file().is_some_and(|(p, _)| self.has_history(&p)) {
+            self.icon_button(g, xywh(x, y, bs, bs), crate::filehist::I_HISTORY, Hit::HistBtn(crate::filehist::H_OPEN), true);
             x -= bs + self.s(2);
         }
         x + bs
@@ -2201,7 +2211,8 @@ impl App {
             }
             let rr = rect(body.left + self.s(12), y, body.right - self.s(12), y + rh22);
             let hit = Hit::CommitFile(i);
-            if self.hover == hit {
+            let hovered = matches!(self.hover, Hit::CommitFile(x) | Hit::CommitFileHist(x) if x == i);
+            if hovered {
                 g.fill(&rr, self.t.hover);
             } else if cv.sel == Some(i) {
                 g.fill(&rr, self.t.sel_inactive);
@@ -2219,6 +2230,17 @@ impl App {
             g.text_in(&rect(rr.left + self.s(36) + nw, y, rr.right - self.s(30), y + rh22), &dir, self.fonts.small, self.t.fg_dim, DT_LINE);
             g.text_in(&rect(rr.right - self.s(28), y, rr.right - self.s(8), y + rh22), &f.letter().to_string(), self.fonts.small, color, DT_LINE | DT_CENTER);
             hits.push((rr, hit));
+            if hovered || cv.sel == Some(i) {
+                let b = xywh(rr.right - self.s(54), y + self.s(1), self.s(20), self.s(20));
+                let hit = Hit::CommitFileHist(i);
+                // over a long folder name
+                g.fill(&rect(b.left - self.s(4), y, b.right + self.s(4), y + rh22), if hovered { self.t.hover } else { self.t.sel_inactive });
+                if self.hover == hit {
+                    g.round_rect(&b, self.s(5), self.t.toolbar_hover, None);
+                }
+                g.icon(&b, crate::filehist::I_HISTORY, self.fonts.icon_small, self.t.fg);
+                hits.push((b, hit));
+            }
         }
         self.hits.extend(hits);
     }
@@ -2767,6 +2789,7 @@ impl App {
                             }
                         }
                         Sash::Output => self.st.output_h = ((orig - delta) as f32 / self.scale) as i32,
+                        Sash::History => self.st.history_h = ((orig + delta).max(0) as f32 / self.scale) as i32,
                         Sash::Group(k) => self.drag_group_sash(k, start, orig, x),
                     }
                     self.layout();
@@ -2778,6 +2801,7 @@ impl App {
                         self.invalidate();
                     }
                 }
+                Drag::HistThumb(start, orig) => self.hist_drag_thumb(start, orig, y),
                 Drag::Thumb(a, start, orig) => {
                     let r = self.area_rect(a);
                     let content = self.content_h(a);
@@ -3088,8 +3112,8 @@ impl App {
                 let t = self.tabs.get(i)?;
                 let (title, desc) = self.tab_title(i);
                 // files and diffs: the full path (diffs add what they compare)
-                let extra = if matches!(self.tab_view(i), MainView::Diff(_)) { desc.clone() } else { String::new() };
-                let path = self.view_file(self.tab_view(i));
+                let extra = if t.hist.is_some() || matches!(self.tab_view(i), MainView::Diff(_)) { desc.clone() } else { String::new() };
+                let path = self.tab_path(i);
                 let mut s = match (path, self.folder()) {
                     (Some(p), Some(root)) => format!("{}\n{extra}", root.join(&p).display().to_string().replace('/', "\\")),
                     _ if !desc.is_empty() && desc != title => format!("{title}\n{desc}"),
@@ -3156,6 +3180,8 @@ impl App {
                 MainView::Commit(cv) => file_line(cv.files.get(i)?),
                 _ => return None,
             },
+            Hit::CommitFileHist(_) => "File History".into(),
+            Hit::HistRow(_) | Hit::HistMore | Hit::HistBtn(_) => return self.hist_tooltip(h),
             Hit::Conflict(_, w) => match w {
                 0 => "Keep the current change (ours) and drop the incoming one",
                 1 => "Keep the incoming change (theirs) and drop the current one",
@@ -3209,7 +3235,7 @@ impl App {
             Hit::CaptionMin => "Minimize".into(),
             Hit::CaptionMax => if unsafe { IsZoomed(self.hwnd) } != 0 { "Restore Down" } else { "Maximize" }.into(),
             Hit::CaptionClose => "Close".into(),
-            Hit::None | Hit::Backdrop | Hit::ToastBody(_) | Hit::FindBox | Hit::HThumb | Hit::HTrack | Hit::Sash(_) | Hit::DiffRow(_) | Hit::EditorText | Hit::Thumb(_) | Hit::PickRow(_) | Hit::DialogBtn(_) | Hit::TermBody | Hit::EditorTerm => return None,
+            Hit::None | Hit::Backdrop | Hit::HistPane | Hit::HistThumb | Hit::ToastBody(_) | Hit::FindBox | Hit::HThumb | Hit::HTrack | Hit::Sash(_) | Hit::DiffRow(_) | Hit::EditorText | Hit::Thumb(_) | Hit::PickRow(_) | Hit::DialogBtn(_) | Hit::TermBody | Hit::EditorTerm => return None,
             Hit::DiffFold(_) => "Show the hidden lines".into(),
         };
         Some(t)
@@ -3278,6 +3304,10 @@ impl App {
             | Hit::DiffFold(_)
             | Hit::DiffBack
             | Hit::CommitFile(_)
+            | Hit::CommitFileHist(_)
+            | Hit::HistRow(_)
+            | Hit::HistMore
+            | Hit::HistBtn(_)
             | Hit::Conflict(..)
             | Hit::PickRow(_)
             | Hit::DialogBtn(_)
@@ -3301,7 +3331,7 @@ impl App {
             | Hit::SearchAct(..) => Some(IDC_HAND),
             // scroll bar thumbs, the caption buttons (arrow, like every Windows title bar) and
             // empty space keep the arrow
-            Hit::None | Hit::Backdrop | Hit::ToastBody(_) | Hit::ExplorerHeader | Hit::Thumb(_) | Hit::HThumb | Hit::HTrack | Hit::CaptionMin | Hit::CaptionMax | Hit::CaptionClose | Hit::FindBox => None,
+            Hit::None | Hit::Backdrop | Hit::HistPane | Hit::HistThumb | Hit::ToastBody(_) | Hit::ExplorerHeader | Hit::Thumb(_) | Hit::HThumb | Hit::HTrack | Hit::CaptionMin | Hit::CaptionMax | Hit::CaptionClose | Hit::FindBox => None,
         }
     }
 
@@ -3337,6 +3367,10 @@ impl App {
                 self.hover_stale = true;
                 self.invalidate();
             }
+            return;
+        }
+        // over the commits of a file history
+        if self.hist_wheel(x, y, delta) {
             return;
         }
         let Some(a) = self.area_at(x, y) else { return };
@@ -3549,6 +3583,7 @@ impl App {
                     Sash::Graph => self.l.graph_header.top,
                     Sash::Branches => rh(&self.l.branches),
                     Sash::Output => rh(&self.l.output),
+                    Sash::History => self.hist_list_h(),
                     Sash::Group(k) => rw(&self.group_rects(k).0),
                 };
                 let horizontal = matches!(s, Sash::Sidebar | Sash::Group(_));
@@ -3556,6 +3591,7 @@ impl App {
             }
             Hit::Thumb(a) => self.drag = Some(Drag::Thumb(a, y, self.scroll[a as usize])),
             Hit::HThumb => self.drag = Some(Drag::HThumb(x, self.hscroll)),
+            Hit::HistThumb => self.drag = Some(Drag::HistThumb(y, self.hist().map_or(0, |h| h.scroll))),
             // a click beside the thumb scrolls by a page
             Hit::HTrack => {
                 if let Some((track, tw, max)) = self.hbar() {
@@ -3675,6 +3711,7 @@ impl App {
             }
             Hit::DiffRow(r) => {
                 self.focus = Focus::Main;
+                self.hist_focus_list(false);
                 let side = match &self.view {
                     MainView::Diff(d) if shift => d.tsel.map(|t| t.side),
                     _ => None,
@@ -3725,6 +3762,16 @@ impl App {
             Hit::DiffBack => self.go_back(),
             Hit::EditorText => self.editor_click(x, y, shift),
             Hit::CommitFile(i) => self.open_commit_file(i),
+            Hit::CommitFileHist(i) => {
+                if let MainView::Commit(c) = &mut self.view {
+                    c.sel = Some(i);
+                    self.hist_button(crate::filehist::H_OPEN);
+                }
+            }
+            Hit::HistRow(i) => self.hist_go(i, ctrl || shift, false),
+            Hit::HistMore => self.hist_more(),
+            Hit::HistBtn(b) => self.hist_button(b),
+            Hit::HistPane => self.hist_focus_list(true),
             Hit::Conflict(line, w) => self.resolve_conflict(line, w),
             Hit::PickRow(k) => self.accept_overlay(Some(k)),
             Hit::DialogBtn(i) => {
@@ -3899,6 +3946,7 @@ impl App {
                 self.keep_tab(self.tab_active);
                 self.focus = Focus::Main;
             }
+            Hit::HistRow(i) if !ctrl && !shift => self.hist_open_commit(i),
             Hit::SearchRow(i) if matches!(self.srch.rows.get(i), Some(crate::search::SRow::Match(..))) => self.search_activate(i, true),
             Hit::EditorText => self.editor_dblclick(x, y),
             Hit::DiffRow(_) => self.diff_select_word(x, y),
@@ -3917,7 +3965,7 @@ impl App {
             // a second click on buttons used in quick succession (closing tabs, staging files,
             // stepping through changes); toggles (sections, folders, views), commits and
             // terminal create / kill buttons take one action per double click
-            Hit::TabClose(_) | Hit::ToastClose(_) | Hit::FileAct(..) | Hit::DirAct(..) | Hit::GroupAct(..) | Hit::DiffBlock(..) | Hit::Cmd(Cmd::NextChange | Cmd::PrevChange) | Hit::Find(crate::find::F_PREV | crate::find::F_NEXT | crate::find::F_REPLACE) | Hit::Thumb(_) | Hit::HThumb | Hit::HTrack | Hit::Sash(_) => self.on_lbutton_down(x, y, ctrl, shift),
+            Hit::TabClose(_) | Hit::ToastClose(_) | Hit::FileAct(..) | Hit::DirAct(..) | Hit::GroupAct(..) | Hit::DiffBlock(..) | Hit::Cmd(Cmd::NextChange | Cmd::PrevChange) | Hit::Find(crate::find::F_PREV | crate::find::F_NEXT | crate::find::F_REPLACE) | Hit::Thumb(_) | Hit::HistThumb | Hit::HThumb | Hit::HTrack | Hit::Sash(_) => self.on_lbutton_down(x, y, ctrl, shift),
             _ => {}
         }
     }
@@ -4003,6 +4051,7 @@ impl App {
                 m.cmd("View Stash...", Cmd::StashView),
             ]),
             sub("Tags", vec![m.cmd("Create Tag", Cmd::TagCreate), m.cmd("Delete Tag", Cmd::TagDelete)]),
+            m.cmd_if("File History", has, Cmd::FileHistory),
             MenuItem::Sep,
             m.cmd("Open Folder...", Cmd::OpenFolder),
             m.cmd("Open Recent...", Cmd::OpenRecent),
@@ -4059,6 +4108,19 @@ impl App {
         }
         if self.focus != Focus::Main || self.in_other_group() {
             return false;
+        }
+        // the selected commit of a file history, or file of a commit
+        let row = match (self.hist(), &self.view) {
+            (Some(h), _) if h.list_focus => Some(Hit::HistRow(h.sel)),
+            (_, MainView::Commit(c)) => c.sel.map(Hit::CommitFile),
+            _ => None,
+        };
+        if let Some(row) = row {
+            let r = self.hits.iter().find(|(_, h)| *h == row).map(|(r, _)| *r);
+            if let Some(r) = r {
+                self.on_rbutton_up(r.left + self.s(40), (r.top + r.bottom) / 2);
+            }
+            return r.is_some();
         }
         // the editor: its menu under the caret
         if let Some((x, y)) = self.editor_caret_point() {
@@ -4207,6 +4269,7 @@ impl App {
                 let mut v = vec![
                     m.it_if("Open Changes\tEnter", files.len() == 1, move |a| a.open_change(first, true)),
                     m.it("Open File", move |a| a.file_action(f1, 3)),
+                    self.history_item(&mut m, (files.len() == 1).then(|| rel.clone()), None),
                     m.it("Open with Default App", move |a| a.file_action(f0, 4)),
                     MenuItem::Sep,
                 ];
@@ -4342,6 +4405,11 @@ impl App {
                 v.push(m.it("Copy Commit Message", move |a| win::set_clipboard(a.hwnd, &msg)));
                 v
             }
+            Hit::HistRow(i) => self.hist_menu(i, &mut m),
+            Hit::CommitFile(i) | Hit::CommitFileHist(i) => {
+                let Some(v) = self.commit_file_menu(i, &mut m) else { return };
+                v
+            }
             Hit::DiffRow(_) | Hit::DiffBlock(..) => {
                 let MainView::Diff(d) = &self.view else { return };
                 let kind = d.kind;
@@ -4367,11 +4435,39 @@ impl App {
                 v.push(MenuItem::Sep);
                 v.push(m.cmd("Go to Next Change", Cmd::NextChange));
                 v.push(m.cmd("Go to Previous Change", Cmd::PrevChange));
+                if self.hist().is_none() {
+                    let (path, at) = self.active_history_file().unzip();
+                    v.push(MenuItem::Sep);
+                    v.push(self.history_item(&mut m, path, at.flatten()));
+                }
                 v
             }
             _ => return,
         };
         self.show_menu(x, y, items, m);
+    }
+
+    /// Context menu of file `i` of a commit view.
+    fn commit_file_menu(&mut self, i: usize, m: &mut Menu) -> Option<Vec<MenuItem>> {
+        let MainView::Commit(cv) = &mut self.view else { return None };
+        let f = cv.files.get(i)?.clone();
+        cv.sel = Some(i);
+        // a comparison isn't of one commit
+        let rev = cv.compare.is_none().then(|| cv.commit.hash.clone());
+        let root = self.root()?;
+        let on_disk = root.join(&f.path).is_file();
+        let abs = root.join(&f.path).display().to_string().replace('/', "\\");
+        let (path, at) = self.active_history_file().unzip();
+        let (f1, rel, rel2) = (f.clone(), f.path.clone(), f.path.clone());
+        let mut v = vec![m.it("Open Changes\tEnter", move |a| a.open_commit_file(i)), m.it_if("Open File", on_disk, move |a| a.file_action(vec![f1], 3))];
+        if let Some(rev) = rev {
+            v.push(m.it_if("View File at This Commit", f.kind != Kind::Deleted, move |a| a.open_revision(rev, rel)));
+        }
+        v.push(self.history_item(m, path, at.flatten()));
+        v.push(MenuItem::Sep);
+        v.push(m.it("Copy Path", move |a| win::set_clipboard(a.hwnd, &abs)));
+        v.push(m.it("Copy Relative Path", move |a| win::set_clipboard(a.hwnd, &rel2)));
+        Some(v)
     }
 
     pub fn checkout_side(&mut self, files: Vec<git::FileChange>, side: &'static str) {
@@ -4646,6 +4742,9 @@ impl App {
         // Ctrl+Alt+Left / Right move the editor between groups, before the editor reads them
         // as Ctrl+Left / Right
         if ctrl && alt && matches!(vk, 0x25 | 0x27) && self.global_key(vk, ctrl, shift) {
+            return;
+        }
+        if self.hist_key(vk, ctrl, shift, alt) {
             return;
         }
         if self.find_view_key(vk, ctrl, shift, alt) {

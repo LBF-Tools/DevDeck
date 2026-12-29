@@ -2013,6 +2013,14 @@ impl App {
     }
 
     /// Context menu of result row `i`.
+    /// The file of results row `i` (a file or a match).
+    pub fn search_row_file(&self, i: usize) -> Option<String> {
+        match *self.srch.rows.get(i)? {
+            SRow::File(f) | SRow::Match(f, _) => self.srch.files.get(f).map(|f| f.path.clone()),
+            SRow::Dir(_) => None,
+        }
+    }
+
     pub fn search_menu(&mut self, i: usize, m: &mut crate::ui::Menu) -> Vec<win::MenuItem> {
         let mut v = Vec::new();
         let Some(row) = self.srch.rows.get(i).copied() else { return v };
@@ -2038,6 +2046,9 @@ impl App {
                     a.open_file_viewer(p1, true);
                     a.focus = Focus::Main;
                 }));
+                if self.repo.is_some() {
+                    v.push(self.history_item(m, self.repo_path(&path), None));
+                }
                 v.push(win::MenuItem::Sep);
                 v.push(m.it_if("Replace All in File", replace, move |a| a.search_act(i, A_REPLACE)));
                 v.push(m.it("Dismiss", move |a| a.search_dismiss(i)));
@@ -2049,6 +2060,9 @@ impl App {
             SRow::Match(fi, mi) => {
                 let text = self.srch.files.get(fi).and_then(|f| f.matches.get(mi)).map(|m| m.preview.trim_start_matches('\u{2026}').to_string()).unwrap_or_default();
                 v.push(m.it("Open", move |a| a.search_activate(i, true)));
+                if self.repo.is_some() {
+                    v.push(self.history_item(m, self.search_row_file(i).and_then(|p| self.repo_path(&p)), None));
+                }
                 v.push(win::MenuItem::Sep);
                 v.push(m.it_if("Replace", replace, move |a| a.search_act(i, A_REPLACE)));
                 v.push(m.it("Dismiss", move |a| a.search_dismiss(i)));

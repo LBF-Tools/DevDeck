@@ -481,13 +481,27 @@ impl App {
         self.repo.is_some() && self.pmap.folder_in_repo()
     }
 
-    /// The file of tab key `key` ("file:<path>", "change:<group>:<path>") as a path of the
-    /// open folder.
+    /// The file of tab key `key` ("file:<path>", "change:<group>:<path>", "history:<path>",
+    /// "rev:<commit>:<path>") as a path of the open folder.
     pub fn key_file(&self, key: &str) -> Option<String> {
         if let Some(p) = key.strip_prefix("file:") {
             return Some(p.to_string());
         }
-        key.strip_prefix("change:").and_then(|k| k.split_once(':')).map(|(_, p)| self.folder_path(p))
+        if let Some(p) = key.strip_prefix("history:") {
+            return Some(self.folder_path(p));
+        }
+        key.strip_prefix("change:").or_else(|| key.strip_prefix("rev:")).and_then(|k| k.split_once(':')).map(|(_, p)| self.folder_path(p))
+    }
+
+    /// The file editor tab `i` is about, as a path of the open folder: the one its view shows,
+    /// or whose history or older version it shows.
+    pub fn tab_path(&self, i: usize) -> Option<String> {
+        let key = &self.tabs.get(i)?.key;
+        if key.starts_with("history:") || key.starts_with("rev:") {
+            return self.key_file(key);
+        }
+        // (a binary file's tab shows a message, but its key still names the file)
+        self.view_file(self.tab_view(i)).or_else(|| self.key_file(key))
     }
 
     /// The file a file or diff view shows, as a path of the open folder (a diff's path is the

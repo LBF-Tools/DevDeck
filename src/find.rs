@@ -2254,6 +2254,10 @@ impl App {
             self.exec(Cmd::RevealInExplorer);
             return true;
         }
+        if vk == 0x48 && crate::key_down(VK_SHIFT) && !crate::key_down(VK_CONTROL) {
+            self.exec(Cmd::FileHistory);
+            return true;
+        }
         // Shift+Alt+F in the Explorer: Find in Folder
         if vk == 0x46 && crate::key_down(VK_SHIFT) && !crate::key_down(VK_CONTROL) && self.focus == Focus::Explorer && self.explorer_active() {
             self.explorer_find_in_folder(self.explorer_target());

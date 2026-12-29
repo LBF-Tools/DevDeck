@@ -596,7 +596,8 @@ impl App {
     pub fn reload_text_view_if_changed(&mut self) {
         let Some(root) = self.folder() else { return };
         let MainView::File(f) = &self.view else { return };
-        if f.change.is_some() || f.ed.dirty() {
+        // (a file as it was in a commit has no path)
+        if f.change.is_some() || f.ed.dirty() || f.path.is_empty() {
             return;
         }
         let rel = f.path.clone();
@@ -678,6 +679,9 @@ impl App {
                         a.open_change(c, true);
                     }
                 }));
+                if self.repo.is_some() {
+                    v.push(self.history_item(m, self.repo_path(&r.path), None));
+                }
                 v.push(m.it("Open with Default App", move |_| win::shell_open(&a1)));
             }
             v.push(MenuItem::Sep);
@@ -835,7 +839,7 @@ impl App {
     /// "Reveal in Explorer" can show.
     pub fn tab_reveal_path(&self, i: usize) -> Option<String> {
         // as a path of the open folder (a diff's path is the repository's)
-        let p = self.view_file(self.tabs.get(i).map(|_| self.tab_view(i))?)?;
+        let p = self.tab_path(i)?;
         self.folder()?.join(&p).is_file().then_some(p)
     }
 

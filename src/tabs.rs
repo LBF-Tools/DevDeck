@@ -67,6 +67,8 @@ pub struct EditorTab {
     /// When the tab was last made active (`next_use`): closing the active tab activates the
     /// most recently used one.
     pub used: u64,
+    /// The commits of a file's history, whose selected one the view shows (see `filehist.rs`).
+    pub hist: Option<Box<crate::filehist::HistView>>,
 }
 
 /// A number that grows each time a tab is made active.
@@ -100,6 +102,9 @@ impl App {
 
     /// (title, description) of tab `i`; terminal tabs show the terminal's live title.
     pub fn tab_title(&self, i: usize) -> (String, String) {
+        if let Some(h) = self.tabs.get(i).and_then(|t| t.hist.as_ref()) {
+            return (format!("{} (History)", short_name(&h.path)), "File History".into());
+        }
         match self.tab_view(i) {
             MainView::Terminal(id) => match self.term_index(*id) {
                 Some(k) => (self.term_display_name(k), "Terminal".into()),
@@ -138,6 +143,7 @@ impl App {
             let t = &mut self.tabs[i];
             t.key = key;
             t.preview = !pin;
+            t.hist = None;
         } else {
             // park the current view in its tab (a view without a tab, like the empty page, is dropped)
             let cur = std::mem::replace(&mut self.view, MainView::Empty);
@@ -148,7 +154,7 @@ impl App {
             }
             // new tabs go after the active one, but never among the pinned tabs
             let at = if self.tabs.is_empty() { 0 } else { (self.tab_active + 1).max(self.pinned_count()) };
-            self.tabs.insert(at, EditorTab { view: MainView::Empty, key, preview: !pin, pinned: false, scroll: 0, hscroll: 0, gen: 0, used: next_use() });
+            self.tabs.insert(at, EditorTab { view: MainView::Empty, key, preview: !pin, pinned: false, scroll: 0, hscroll: 0, gen: 0, used: next_use(), hist: None });
             self.tab_active = at;
         }
         self.scroll[Area::Main as usize] = 0;
@@ -219,6 +225,11 @@ impl App {
     /// Brings the active view up to date after it was in the background: working tree diffs
     /// are reloaded (keeping the scroll position), other diffs follow the inline setting.
     pub(crate) fn refresh_tab_view(&mut self) {
+        if self.hist().is_some() {
+            self.sync_diff_layout();
+            self.hist_sync();
+            return;
+        }
         let change = match &self.view {
             MainView::Diff(d) if d.kind != DiffKind::Commit && d.back.is_none() => d.change.clone(),
             MainView::File(f) => f.change.clone(),
@@ -552,7 +563,7 @@ impl App {
             },
             _ => (None, None),
         };
-        if !(key.starts_with("file:") || key.starts_with("change:") || commit.is_some()) {
+        if !(key.starts_with("file:") || key.starts_with("change:") || key.starts_with("history:") || commit.is_some()) {
             return;
         }
         let (root, repo) = (self.folder(), self.root());
@@ -582,8 +593,8 @@ impl App {
         }
     }
 
-    /// Opens the file or the change of tab key `key` ("file:<path>", "change:<group>:<path>")
-    /// in a tab; false when the key is another kind or its file is gone.
+    /// Opens the file, the change or the file history of tab key `key` ("file:<path>",
+    /// "change:<group>:<path>", "history:<path>", "rev:<commit>:<path>") in a tab; false when the key is another kind or its file is gone.
     pub(crate) fn open_key(&mut self, key: &str, pin: bool) -> bool {
         let Some(root) = self.folder() else { return false };
         if let Some(p) = key.strip_prefix("file:") {
@@ -606,6 +617,12 @@ impl App {
                 }
                 None => false,
             }
+        } else if let Some(p) = key.strip_prefix("history:").filter(|_| self.root().is_some()) {
+            self.open_history(p.to_string(), None);
+            true
+        } else if let Some((rev, p)) = key.strip_prefix("rev:").and_then(|k| k.split_once(':')).filter(|_| self.root().is_some()) {
+            self.open_revision(rev.to_string(), p.to_string());
+            true
         } else {
             false
         }
@@ -620,7 +637,7 @@ impl App {
         if preview.is_some() {
             self.tabs[self.tab_active].preview = false;
         }
-        let opened = if c.key.starts_with("file:") || c.key.starts_with("change:") {
+        let opened = if c.key.starts_with("file:") || c.key.starts_with("change:") || c.key.starts_with("history:") {
             self.open_key(&c.key, true)
         } else if let (Some((commit, stash)), true) = (c.commit.clone(), self.root().is_some()) {
             self.open_commit(commit, stash, true);
@@ -687,7 +704,7 @@ impl App {
         let right = (i + 1..n).any(|k| !self.tabs[k].pinned);
         let any = self.tabs.iter().any(|t| !t.pinned);
         // as a path of the open folder (a diff's path is the repository's)
-        let path = self.view_file(self.tab_view(i));
+        let path = self.tab_path(i);
         let mut v = vec![
             m.it(if pinned { "Close" } else { "Close\tCtrl+W" }, move |a| a.close_tab(i)),
             m.it_if("Close Others", others, move |a| a.close_other_tabs(i)),
@@ -723,6 +740,9 @@ impl App {
             let on_disk = self.tab_reveal_path(i).is_some();
             let rel = p.clone();
             v.push(MenuItem::Sep);
+            if self.repo.is_some() && self.tabs[i].hist.is_none() {
+                v.push(self.history_item(m, self.repo_path(&p), None));
+            }
             v.push(m.it_if("Reveal in Explorer\tAlt+Shift+R", on_disk, move |a| a.reveal_in_explorer(&rel)));
             v.push(m.it("Copy Path", move |a| win::set_clipboard(a.hwnd, &abs)));
             v.push(m.it("Copy Relative Path", move |a| win::set_clipboard(a.hwnd, &p)));
