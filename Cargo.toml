@@ -2,9 +2,10 @@
 name = "devdeck"
 version = "0.30.0"
 edition = "2021"
-authors = ["Bit Foundation"]
+authors = ["LBF Tools"]
 description = "Ultra-light native Windows Git client modeled on the VS Code Source Control experience"
 license = "MIT"
+repository = "https://github.com/LBF-Tools/DevDeck"
 
 [features]
 guard-alloc = []

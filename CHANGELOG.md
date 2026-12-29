@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Moved to its own repository
+
+- DevDeck moved from [bitlabs](https://github.com/bitfoundation/bitlabs) to
+  [LBF-Tools/DevDeck](https://github.com/LBF-Tools/DevDeck), with its commit history. The releases up to 0.30.0 are in
+  bitlabs.
+- The copyright holder is now LBF Tools (license, package metadata and the version information of `devdeck.exe`).
+
 ## 0.30.0
 
 ### Repositories of the open folder

@@ -31,6 +31,9 @@ Why it stays light:
 
 ## Build and run
 
+Requires Rust (MSVC toolchain) and `git` on `PATH`. A prebuilt Windows x64 build with install scripts is in
+[`devdeck-win-64`](https://github.com/LBF-Tools/DevDeck/tree/main/devdeck-win-64).
+
 ```
 cargo build --release
 target\release\devdeck.exe [path\to\repo]
